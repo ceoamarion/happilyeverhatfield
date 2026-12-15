@@ -1,5 +1,5 @@
 export type TiltPoint = { x: number; y: number };
-export type TiltStatus = "idle" | "requesting" | "waiting" | "active" | "paused" | "denied" | "unavailable";
+export type TiltStatus = "idle" | "permission" | "requesting" | "waiting" | "active" | "paused" | "denied" | "unavailable";
 type Sample = { beta: number | null; gamma: number | null };
 type Environment = {
   requestPermission?: () => Promise<string>;
@@ -36,31 +36,39 @@ export function createTiltInput(env: Environment, onStatus: (status: TiltStatus)
   const listeners = new Set<(point: TiltPoint | null) => void>();
   let detach: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let epoch = 0, wanted = false, paused = false, received = false;
+  // Start on the first visible, motion-enabled render. A manual stop takes priority.
+  let epoch = 0, wanted = true, paused = true, received = false;
+  let needsPermission = Boolean(env.requestPermission);
   let status: TiltStatus = "idle";
   const report = (next: TiltStatus) => { if (next !== status) { status = next; onStatus(next); } };
   const emit = (point: TiltPoint | null) => listeners.forEach(listener => listener(point));
   const cleanup = () => { detach?.(); detach = undefined; clearTimeout(timer); tracker.reset(); emit(null); };
   function listen() {
-    cleanup(); received = false; report("waiting");
+    // A returning visitor may already receive readings without another prompt.
+    cleanup(); received = false; report(needsPermission ? "permission" : "waiting");
     detach = env.listen(sample => {
       const point = tracker.sample(sample, env.angle());
       if (!point) return;
-      received = true; clearTimeout(timer); report("active"); emit(point);
+      needsPermission = false; received = true; clearTimeout(timer); report("active"); emit(point);
     });
-    timer = setTimeout(() => { if (!received) { wanted = false; cleanup(); report("unavailable"); } }, timeoutMs);
+    if (!needsPermission) {
+      timer = setTimeout(() => { if (!received) { wanted = false; cleanup(); report("unavailable"); } }, timeoutMs);
+    }
   }
   return {
     subscribe(listener: (point: TiltPoint | null) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start() {
-      if (status === "requesting" || wanted) return;
+      if (status === "requesting" || (wanted && status !== "permission")) return;
+      wanted = false;
+      cleanup();
       const attempt = ++epoch;
       report("requesting");
       try {
         // Invoke directly in the button's click handler to retain iOS user activation.
-        const permission = env.requestPermission ? await env.requestPermission() : "granted";
+        const permission = needsPermission && env.requestPermission ? await env.requestPermission() : "granted";
         if (attempt !== epoch) return;
         if (permission !== "granted") { report("denied"); return; }
+        needsPermission = false;
         wanted = true;
         if (paused) report("paused"); else listen();
       } catch { if (attempt === epoch) report("denied"); }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import DepthPhoto from './DepthPhoto';
-import { PhoneTiltControls } from './PhoneTilt';
+import { PhoneTiltControls, useExploreTilt } from './PhoneTilt';
 import PhotoViewer from './PhotoViewer';
 import { mainPhoto, galleryPhotos } from './photo-data';
 import { wedding } from "./wedding";
@@ -14,6 +14,7 @@ function Heart({ className = "" }: { className?: string }) {
 
 export default function WeddingHero() {
   const { enabled } = useSiteMotion();
+  const exploreTilt = useExploreTilt();
   const [viewing, setViewing] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -40,7 +41,7 @@ export default function WeddingHero() {
     <div className="hero-atmosphere" aria-hidden="true"><span /><span /><span /></div>
     <div className="hero-copy"><p className="eyebrow">Together is a beautiful place to be</p><h1>Christian <i>&</i><span>{wedding.partner}</span></h1><p className="hero-date">{wedding.dateLabel}</p><MotionToggle /><PhoneTiltControls /></div>
     <figure className="hero-portrait interactive-portrait">
-      <button type="button" className="portrait-touch portrait-3d" aria-label="Explore the main photo in 3D" onClick={() => setViewing(0)}><DepthPhoto photo={mainPhoto} priority depth={.85} /><span className="portrait-hint">Explore in 3D <span aria-hidden="true">+</span></span></button>
+      <button type="button" className="portrait-touch portrait-3d" aria-label="Explore the main photo in 3D" onClick={() => { exploreTilt(); setViewing(0); }}><DepthPhoto photo={mainPhoto} priority depth={.85} /><span className="portrait-hint">Explore in 3D <span aria-hidden="true">+</span></span></button>
       {loved && enabled && <div className="love-burst" key={celebration} aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <span key={i} style={{ "--particle-x": `${8 + i % 4 * 28}%`, "--particle-y": `${25 + Math.floor(i / 4) * 28}%`, "--drift": `${(i % 3 - 1) * 45}px`, "--delay": `${i * 45}ms`, "--turn": `${(i % 2 ? 1 : -1) * 25}deg` } as CSSProperties}><Heart /></span>)}</div>}
       <PhotoViewer photos={[mainPhoto, ...galleryPhotos]} selected={viewing} onSelect={setViewing} onClose={() => setViewing(null)} />
     </figure>

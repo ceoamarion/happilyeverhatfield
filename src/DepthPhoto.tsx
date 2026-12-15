@@ -21,12 +21,13 @@ export default function DepthPhoto({ photo, full = false, depth = .8, flat = fal
   const src = full ? photo.full : photo.src;
   // CSS resolves relative URLs from the bundled stylesheet in /assets/.
   // Use the same document-based URL for the preload and the rendered mask.
-  const mask = new URL(`moments/${photo.file}-mask.webp`, document.baseURI).href;
+  const maskFile = photo.file === "4779" ? "4779-mask.webp" : `${photo.file}-alpha.webp`;
+  const mask = new URL(`moments/${maskFile}`, document.baseURI).href;
   useEffect(() => { setImageReady(Boolean(originalImage.current?.complete && originalImage.current.naturalWidth)); }, [src]);
   useEffect(() => {
     setMaskReady(false);
-    if (!enabled || flat || !CSS.supports("mask-image", 'url("mask.webp")') ||
-        (photo.file !== "4779" && !CSS.supports("mask-mode", "luminance"))) return;
+    if (!enabled || flat || !(CSS.supports("mask-image", 'url("mask.webp")') ||
+        CSS.supports("-webkit-mask-image", 'url("mask.webp")'))) return;
     const image = new Image(); let cancelled = false;
     image.onload = () => { if (!cancelled) setMaskReady(true); };
     image.onerror = () => { if (!cancelled) setMaskReady(false); };
@@ -90,8 +91,8 @@ export default function DepthPhoto({ photo, full = false, depth = .8, flat = fal
       <span className="depth-original"><img ref={originalImage} src={src} alt={photo.alt} width={photo.width} height={photo.height} loading={priority || full ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} draggable={false} onLoad={() => setImageReady(true)} /></span>
       <span className="depth-backplate" aria-hidden="true"><span className="depth-scenery"><span className="depth-halo" /><span className="depth-orbit" /><span className="depth-dust">✦</span></span></span>
       <span className="depth-frame" aria-hidden="true" />
-      <span className="depth-subject" aria-hidden="true"><img src={src} alt="" width={photo.width} height={photo.height} style={photo.file === "4781" ? { maskImage: 'var(--subject-mask), linear-gradient(white,white)', maskMode: 'luminance,alpha', maskSize: '100% 100%,14% 23%', maskPosition: '0 0,40.7% 67.5%', maskComposite: 'add' } : { maskMode: photo.file === "4779" ? "alpha" : "luminance" }} loading={priority || full ? "eager" : "lazy"} decoding="async" draggable={false} /></span>
       <span className="depth-front-edge" aria-hidden="true" /><span className="depth-gloss" aria-hidden="true" />
+      <span className="depth-subject" aria-hidden="true"><img src={src} alt="" width={photo.width} height={photo.height} loading={priority || full ? "eager" : "lazy"} decoding="async" draggable={false} /></span>
     </span>
   </span>;
 }

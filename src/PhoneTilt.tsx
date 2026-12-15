@@ -2,12 +2,22 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { createTiltInput, type TiltStatus } from "./tilt-input";
+import { useSiteMotion } from "./SiteEffects";
 
 type Input = ReturnType<typeof createTiltInput>;
 const TiltContext = createContext<{ input: Input | null; status: TiltStatus; enabled: boolean }>({ input: null, status: "idle", enabled: false });
 export const usePhoneTilt = () => useContext(TiltContext);
 
-export function PhoneTiltProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+// Request access synchronously from a photo tap only if the browser needs it.
+export function useExploreTilt() {
+  const { input, status, enabled } = usePhoneTilt();
+  return () => {
+    if (enabled && status === "permission") void input?.start();
+  };
+}
+
+export function PhoneTiltProvider({ children }: { children: ReactNode }) {
+  const { enabled } = useSiteMotion();
   const [input, setInput] = useState<Input | null>(null);
   const [status, setStatus] = useState<TiltStatus>("idle");
   useEffect(() => {
@@ -18,6 +28,7 @@ export function PhoneTiltProvider({ enabled, children }: { enabled: boolean; chi
       listen: receive => { window.addEventListener("deviceorientation", receive, { passive: true }); return () => window.removeEventListener("deviceorientation", receive); },
       angle: () => screen.orientation?.angle ?? (window as Window & { orientation?: number }).orientation ?? 0
     }, setStatus);
+    try { if (sessionStorage.getItem("wedding-tilt-off") === "true") controller.stop(); } catch {}
     setInput(controller);
     return () => controller.dispose();
   }, []);
@@ -32,11 +43,14 @@ export function PhoneTiltProvider({ enabled, children }: { enabled: boolean; chi
 
 export function PhoneTiltControls({ disabled = false }: { disabled?: boolean }) {
   const { input, status, enabled } = usePhoneTilt();
-  if (!input) return null;
+  if (!input || !enabled) return null;
   const on = status === "active" || status === "waiting" || status === "paused";
   const message = status === "denied" ? "Motion access wasn’t allowed. You can still drag photos, or allow motion in your browser settings." : status === "unavailable" ? "No tilt signal received. Try your phone’s browser, or drag the photo." : status === "waiting" ? "Hold your phone comfortably, then tilt gently." : "";
   return <div className="phone-tilt-controls">
-    <div className="phone-tilt-buttons"><button type="button" className="tilt-toggle" aria-pressed={on} disabled={!enabled || disabled || status === "requesting"} onClick={() => on ? input.stop() : void input.start()}>{status === "requesting" ? "Allow motion…" : on ? "Turn tilt off" : "Enable tilt"}</button>
+    <div className="phone-tilt-buttons"><button type="button" className="tilt-toggle" aria-pressed={on} disabled={disabled || status === "requesting"} onClick={() => {
+      try { sessionStorage.setItem("wedding-tilt-off", String(on)); } catch {}
+      if (on) input.stop(); else void input.start();
+    }}>{status === "requesting" ? "Allow motion…" : status === "permission" ? "Allow phone tilt" : on ? "Turn tilt off" : "Enable tilt"}</button>
       {status === "active" && <button type="button" disabled={!enabled || disabled} onClick={() => input.recenter()}>Recenter</button>}
     </div>
     <p className="tilt-status" role="status">{message}</p>

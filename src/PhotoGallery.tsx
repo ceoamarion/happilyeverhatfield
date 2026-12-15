@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import DepthPhoto from './DepthPhoto';
 import PhotoViewer from './PhotoViewer';
+import { useExploreTilt } from './PhoneTilt';
 import { galleryPhotos as photos } from './photo-data';
 
 
 export default function PhotoGallery() {
+  const exploreTilt = useExploreTilt();
   const [selected, setSelected] = useState<number | null>(null);
   const section = useRef<HTMLElement>(null);
 
@@ -34,7 +36,7 @@ export default function PhotoGallery() {
     </div>
     <div className="memory-grid">
       {photos.map((item, index) => <figure className={`memory memory-${index}`} key={item.file}>
-        <button className="memory-open" aria-label={`View photo: ${item.caption}`} onClick={() => setSelected(index)}>
+        <button className="memory-open" aria-label={`View photo: ${item.caption}`} onClick={() => { exploreTilt(); setSelected(index); }}>
           <DepthPhoto photo={item} depth={.55} />
           <span className="photo-open-label" aria-hidden="true">Explore in 3D <span>+</span></span>
         </button>

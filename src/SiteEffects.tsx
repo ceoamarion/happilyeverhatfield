@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { PhoneTiltProvider } from "./PhoneTilt";
 
 const MotionContext = createContext({ enabled: false, reduced: false, toggle: () => {} });
 export const useSiteMotion = () => useContext(MotionContext);
@@ -64,7 +63,7 @@ export default function SiteEffects({ children }: { children: ReactNode }) {
   }, [enabled]);
 
   function toggle() { setPaused(value => { const next = !value; try { sessionStorage.setItem("wedding-motion-paused", String(next)); } catch {} return next; }); }
-  return <MotionContext.Provider value={{ enabled, reduced, toggle }}><PhoneTiltProvider enabled={enabled}><div className="site-experience" data-effects={enabled ? "on" : "off"} ref={wrapper}>
+  return <MotionContext.Provider value={{ enabled, reduced, toggle }}><div className="site-experience" data-effects={enabled ? "on" : "off"} ref={wrapper}>
     <div className="reading-progress" ref={progress} aria-hidden="true" />{children}
-  </div></PhoneTiltProvider></MotionContext.Provider>;
+  </div></MotionContext.Provider>;
 }
