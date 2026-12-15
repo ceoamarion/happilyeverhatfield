@@ -1,0 +1,1 @@
+export default {base:"./",build:{outDir:"docs",emptyOutDir:false},oxc:{jsx:{runtime:"automatic"}}}

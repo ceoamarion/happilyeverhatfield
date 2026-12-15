@@ -1,0 +1,1 @@
+CREATE TABLE staff (email TEXT PRIMARY KEY);

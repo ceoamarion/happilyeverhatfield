@@ -1,0 +1,1 @@
+CREATE TABLE guests (id TEXT PRIMARY KEY, first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, checked_in_at TEXT, checked_in_by TEXT);

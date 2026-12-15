@@ -1,0 +1,2 @@
+CREATE TABLE door_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE door_attempts (source TEXT PRIMARY KEY, tries INTEGER NOT NULL, until_ms INTEGER NOT NULL);

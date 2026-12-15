@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+const root = process.env.TEST_URL || 'http://127.0.0.1:5173';
+const code = process.env.DOOR_CODE;
+assert.ok(code, "Set DOOR_CODE to your test server's code");
+let token;
+async function request(data, authenticated = false, origin = root) {
+  return fetch(root + '/api/wedding', { method: data ? 'POST' : 'GET', headers: { ...(data ? { 'Content-Type': 'application/json', Origin: origin } : {}), ...(authenticated ? { 'X-Door-Session': token } : {}) }, ...(data ? { body: JSON.stringify(data) } : {}) });
+}
+const guest = { action: 'rsvp', firstName: 'Integration', lastName: 'Test Guest', phone: '+1 (202) 555-0198' };
+assert.equal((await request()).status, 401, 'anonymous guest list must be private');
+assert.equal((await request({ ...guest, firstName: '' })).status, 400, 'blank names rejected');
+assert.equal((await request({ ...guest, phone: 'not-a-phone' })).status, 400, 'invalid phones rejected');
+assert.equal((await request(guest, false, 'https://untrusted.test')).status, 403, 'cross-origin submissions rejected');
+assert.equal((await request(guest)).status, 200, 'RSVP saves');
+assert.equal((await request({ ...guest, firstName: ' Integration ', phone: '+12025550198' })).status, 200, 'duplicate RSVP is idempotent');
+assert.equal((await request({action: 'unlock', code: 'wrong'})).status,401);
+token = (await (await request({action: 'unlock', code})).json()).token;
+assert.ok(token);
+const list = await (await request(null, true)).json();
+const matches = list.guests.filter(g => g.first_name === 'Integration' && g.last_name === 'Test Guest');
+assert.equal(matches.length, 1, 'one record after duplicate');
+assert.equal(matches[0].phone, undefined, 'full phone is not returned');
+assert.equal(matches[0].phone_last4, '0198');
+assert.equal((await request({ action: 'checkin', id: matches[0].id })).status, 401, 'anonymous check-in rejected');
+const arrivals = await Promise.all([request({ action: 'checkin', id: matches[0].id }, true), request({ action: 'checkin', id: matches[0].id }, true)]);
+const arrivalData = await Promise.all(arrivals.map(r => r.json()));
+assert.deepEqual(arrivalData.map(d => d.alreadyCheckedIn).sort(), [false, true], 'simultaneous attendants only check in once');
+const refreshed = await (await request(null, true)).json();
+assert.ok(refreshed.guests.find(g => g.id === matches[0].id).checked_in_at, 'arrival persists across requests');
+assert.equal((await request({ action: 'checkin', id: 'missing-guest' }, true)).status, 404, 'unknown guest rejected');
+assert.equal((await request({action:'lock'},true)).status,200);
+assert.equal((await request(null,true)).status,401);
+for (const path of ['/', '/rsvp', '/check-in']) assert.equal((await fetch(root + path)).status, 200, path + ' loads');
+console.log('PASS: RSVP validation and persistence, duplicate submission, private guest list, door code and locking, simultaneous check-in, and three page routes.');
