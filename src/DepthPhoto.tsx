@@ -19,11 +19,14 @@ export default function DepthPhoto({ photo, full = false, depth = .8, flat = fal
   const [imageReady, setImageReady] = useState(false);
   const active = enabled && !flat && maskReady && imageReady;
   const src = full ? photo.full : photo.src;
-  const mask = `moments/${photo.file}-mask.webp`;
+  // CSS resolves relative URLs from the bundled stylesheet in /assets/.
+  // Use the same document-based URL for the preload and the rendered mask.
+  const mask = new URL(`moments/${photo.file}-mask.webp`, document.baseURI).href;
   useEffect(() => { setImageReady(Boolean(originalImage.current?.complete && originalImage.current.naturalWidth)); }, [src]);
   useEffect(() => {
     setMaskReady(false);
-    if (!enabled || flat) return;
+    if (!enabled || flat || !CSS.supports("mask-image", 'url("mask.webp")') ||
+        (photo.file !== "4779" && !CSS.supports("mask-mode", "luminance"))) return;
     const image = new Image(); let cancelled = false;
     image.onload = () => { if (!cancelled) setMaskReady(true); };
     image.onerror = () => { if (!cancelled) setMaskReady(false); };
