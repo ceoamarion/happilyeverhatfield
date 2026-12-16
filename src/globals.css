@@ -4,6 +4,11 @@
 
 /* Portrait and colors inspired by Christian and Jadore's photograph. */
 :root{--red:#be173b;--red-hover:#9f1231}
+.rsvp-deadline{display:block;font-weight:600;line-height:1.5;color:var(--red);text-wrap:balance}
+.rsvp-deadline time{white-space:nowrap}
+.invitation .rsvp-deadline{margin-top:24px}
+.invitation .rsvp-deadline + .button{margin-top:14px}
+.form-panel .rsvp-deadline{margin-bottom:6px}
 .button{background:var(--red);border-color:var(--red);color:#fff}
 .button:hover{background:var(--red-hover);border-color:var(--red-hover)}
 nav a[aria-current]{border-color:var(--red)}
