@@ -74,6 +74,20 @@ async function handlePOST(request: Request) {
       await env.DB.prepare("DELETE FROM door_sessions WHERE id = ?").bind(current.id).run();
       return json({ ok: true });
     }
+    if (data.action === "undoCheckin") {
+      if (typeof data.id !== "string" || data.id.length > 80 || typeof data.checkedInAt !== "string")
+        return json({ error: "Invalid guest or arrival time." }, 400);
+      // A stale door list must never undo a later check-in.
+      const result = await env.DB.prepare(
+        "UPDATE guests SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND checked_in_at = ? RETURNING id"
+      ).bind(data.id, data.checkedInAt).first();
+      if (!result) {
+        const guest = await env.DB.prepare("SELECT checked_in_at FROM guests WHERE id = ?").bind(data.id).first<{checked_in_at: string | null}>();
+        if (!guest) return json({ error: "Guest not found." }, 404);
+        if (guest.checked_in_at) return json({ error: "This guest has a newer check-in. Review the list and try again." }, 409);
+      }
+      return json({ ok: true });
+    }
     if (data.action === "checkin") {
       if (typeof data.id !== "string" || data.id.length > 80) return json({ error: "Invalid guest." }, 400);
       const result = await env.DB.prepare("UPDATE guests SET checked_in_at = ?, checked_in_by = ? WHERE id = ? AND checked_in_at IS NULL RETURNING id").bind(new Date().toISOString(), "door-" + current.id.slice(0, 12), data.id).first();
