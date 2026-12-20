@@ -43,7 +43,7 @@ async function session(request: Request) {
 async function handleGET(request: Request) {
   try {
     if (!await session(request)) return json({ error: "Please enter the door code." }, 401);
-    const guests = await env.DB.prepare("SELECT id, first_name, last_name, substr(phone, -4) AS phone_last4, checked_in_at FROM guests ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE").all();
+    const guests = await env.DB.prepare("SELECT id, first_name, last_name, substr(phone, -4) AS phone_last4, checked_in_at, banned_at FROM guests ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE").all();
     return json({ guests: guests.results, refreshedAt: new Date().toISOString() });
   } catch { return json({ error: "The guest list is temporarily unavailable. Please try again." }, 503); }
 }
@@ -64,7 +64,14 @@ async function handlePOST(request: Request) {
       if (!first || !last || first.length > 80 || last.length > 80 || /[\p{Cc}\p{Cf}]/u.test(first + last)) return json({ error: "Please enter your first and last name (up to 80 characters each)." }, 400);
       if (!/^[+\d\s().-]+$/.test(phoneRaw) || phone.length < 7 || phone.length > 15) return json({ error: "Please enter a valid phone number, including your country code." }, 400);
       const key = [first.toLocaleLowerCase(), last.toLocaleLowerCase(), phone].join("|");
-      await env.DB.prepare("INSERT INTO guests (id, first_name, last_name, phone, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING").bind(crypto.randomUUID(), first, last, phone, key, new Date().toISOString()).run();
+      const alternatePhone = phone.length === 10 ? "1" + phone : /^1[0-9]{10}$/.test(phone) ? phone.slice(1) : phone;
+      const alternateKey = [first.toLocaleLowerCase(), last.toLocaleLowerCase(), alternatePhone].join("|");
+      await env.DB.prepare(`
+        INSERT INTO guests (id, first_name, last_name, phone, dedupe_key, created_at)
+        SELECT ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM guests WHERE dedupe_key = ? AND banned_at IS NOT NULL)
+        ON CONFLICT(dedupe_key) DO NOTHING
+      `).bind(crypto.randomUUID(), first, last, phone, key, new Date().toISOString(), alternateKey).run();
       return json({ ok: true });
     }
     if (data.action === "unlock") return unlock(request, data.code);
@@ -74,24 +81,47 @@ async function handlePOST(request: Request) {
       await env.DB.prepare("DELETE FROM door_sessions WHERE id = ?").bind(current.id).run();
       return json({ ok: true });
     }
+    if (data.action === "ban" || data.action === "restore") {
+      const banning = data.action === "ban";
+      if (typeof data.id !== "string" || !data.id || data.id.length > 80 ||
+          data.confirmation !== (banning ? "BAN" : "RESTORE") ||
+          (typeof data.previous !== "string" && !(banning && data.previous === null))) {
+        return json({ error: "Confirm the change for this guest." }, 400);
+      }
+      // Compare the exact arrival or ban shown in the confirmation dialog.
+      const result = banning
+        ? await env.DB.prepare(
+            "UPDATE guests SET banned_at = ?, checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND banned_at IS NULL AND checked_in_at IS ? RETURNING id"
+          ).bind(new Date().toISOString(), data.id, data.previous).first()
+        : await env.DB.prepare(
+            "UPDATE guests SET banned_at = NULL WHERE id = ? AND banned_at = ? RETURNING id"
+          ).bind(data.id, data.previous).first();
+      if (!result) return json({ error: "The guest list changed. Review the latest status before trying again." }, 409);
+      return json({ ok: true });
+    }
     if (data.action === "undoCheckin") {
       if (typeof data.id !== "string" || data.id.length > 80 || typeof data.checkedInAt !== "string")
         return json({ error: "Invalid guest or arrival time." }, 400);
       // A stale door list must never undo a later check-in.
       const result = await env.DB.prepare(
-        "UPDATE guests SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND checked_in_at = ? RETURNING id"
+        "UPDATE guests SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND banned_at IS NULL AND checked_in_at = ? RETURNING id"
       ).bind(data.id, data.checkedInAt).first();
       if (!result) {
-        const guest = await env.DB.prepare("SELECT checked_in_at FROM guests WHERE id = ?").bind(data.id).first<{checked_in_at: string | null}>();
+        const guest = await env.DB.prepare("SELECT checked_in_at, banned_at FROM guests WHERE id = ?").bind(data.id).first<{checked_in_at: string | null; banned_at: string | null}>();
         if (!guest) return json({ error: "Guest not found." }, 404);
+        if (guest.banned_at) return json({ error: "Do not admit this guest. They are on the banned list." }, 403);
         if (guest.checked_in_at) return json({ error: "This guest has a newer check-in. Review the list and try again." }, 409);
       }
       return json({ ok: true });
     }
     if (data.action === "checkin") {
       if (typeof data.id !== "string" || data.id.length > 80) return json({ error: "Invalid guest." }, 400);
-      const result = await env.DB.prepare("UPDATE guests SET checked_in_at = ?, checked_in_by = ? WHERE id = ? AND checked_in_at IS NULL RETURNING id").bind(new Date().toISOString(), "door-" + current.id.slice(0, 12), data.id).first();
-      if (!result && !await env.DB.prepare("SELECT id FROM guests WHERE id = ?").bind(data.id).first()) return json({ error: "Guest not found." }, 404);
+      const result = await env.DB.prepare("UPDATE guests SET checked_in_at = ?, checked_in_by = ? WHERE id = ? AND banned_at IS NULL AND checked_in_at IS NULL RETURNING id").bind(new Date().toISOString(), "door-" + current.id.slice(0, 12), data.id).first();
+      if (!result) {
+        const guest = await env.DB.prepare("SELECT banned_at FROM guests WHERE id = ?").bind(data.id).first<{banned_at: string | null}>();
+        if (!guest) return json({ error: "Guest not found." }, 404);
+        if (guest.banned_at) return json({ error: "Do not admit this guest. They are on the banned list." }, 403);
+      }
       return json({ ok: true, alreadyCheckedIn: !result });
     }
     return json({ error: "This action is not allowed." }, 403);
